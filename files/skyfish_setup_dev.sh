@@ -302,6 +302,7 @@ sudo systemd-analyze verify $SYSTEMD_DIR/$UNIT.*
 sudo systemctl daemon-reload
 sudo systemctl enable --now $UNIT.timer
 systemctl list-timers $UNIT.timer
+sudo systemctl start $UNIT.service
 journalctl -n 50 -u $UNIT.service
 
 [Web]

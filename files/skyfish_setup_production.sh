@@ -309,6 +309,7 @@ sudo /usr/local/bin/supervisorctl status
 
 [7. timer の確認（有効化は済み）]
 systemctl list-timers $UNIT.timer
+sudo systemctl start $UNIT.service
 journalctl -n 50 -u $UNIT.service
 
 [Web]
