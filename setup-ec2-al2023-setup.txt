@@ -439,6 +439,27 @@ sudo ls -l "$CERT_DIR"
 
 
 
+# MQTT のメッセージ（遠隔コマンド・放送指示）に付ける署名（Ed25519）の秘密鍵を S3 から取得する
+# 端末は公開鍵で確認するので、端末の証明書が盗まれても、署名付きのメッセージは偽造できない。
+# 鍵の作り方は 466P-pitcher-pana-main-v2/MISC/generate_signing_key.py を参照（ed25519-<kid>.seed）。
+# 差し替え中は新旧の鍵が並ぶので、フォルダごと取得する。
+# 事前に EC2 の IAM ロールに、次の権限を付けておくこと
+#   s3:GetObject   arn:aws:s3:::ss-certificates-360491754249-ap-northeast-1-an/alert_server_signing_keys/*
+#   s3:ListBucket  arn:aws:s3:::ss-certificates-360491754249-ap-northeast-1-an（Condition で s3:prefix を alert_server_signing_keys/ に絞る）
+SIGNING_KEY_S3=s3://ss-certificates-360491754249-ap-northeast-1-an/alert_server_signing_keys/
+SIGNING_KEY_DIR=/etc/MIRAiE/server_signing_keys
+
+sudo mkdir -p "$SIGNING_KEY_DIR"
+sudo aws s3 cp --recursive "$SIGNING_KEY_S3" "$SIGNING_KEY_DIR/"
+sudo chown -R root:apache /etc/MIRAiE
+sudo chmod 750 /etc/MIRAiE "$SIGNING_KEY_DIR"
+sudo chmod 640 "$SIGNING_KEY_DIR"/*
+
+# 確認（apache から読めること）
+sudo -u apache ls -l "$SIGNING_KEY_DIR"
+
+
+
 # Laravelの個人情報閲覧ログをCloudWatchにコピーする
 # 事前に EC2 の IAM ロールに CloudWatchAgentServerPolicy を付けておくこと
 # AL2023 には CloudWatch Agent が入っていないのでインストールする
