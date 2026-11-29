@@ -151,13 +151,16 @@ else
 fi
 
 sec AWS IoT certificate
-# aws iot の証明書（setup の「7. aws iot の証明書をローカルにコピーする」）
-d=~/400-awsiot-certs
-id=c3c5a040a8958d1c7ddc398e5c34b33929e86a4bab50b07a0b88c69a287768e2
-for f in AmazonRootCA1.pem $id-certificate.pem.crt $id-private.pem.key $id-public.pem.key; do
-  chk "iot 証明書 ${f/$id/<id>}" "test -s $d/$f"
+# サーバ用の AWS IoT 証明書（setup で S3 から /etc/MIRAiE/server_iot_certs に取得したもの）
+# root:apache / 640 なので、apache ユーザーで確認する
+d=/etc/MIRAiE/server_iot_certs
+for f in AmazonRootCA1.pem server-certificate.pem.crt server-private.pem.key; do
+  chk "iot 証明書 $f（apache から読める）" "sudo -u apache test -s $d/$f"
 done
-chk "iot 証明書の有効期限内"   "openssl x509 -noout -checkend 0 -in $d/$id-certificate.pem.crt"
+chk "iot 証明書の有効期限内"   "sudo -u apache openssl x509 -noout -checkend 0 -in $d/server-certificate.pem.crt"
+# MQTT メッセージ署名用の秘密鍵（/etc/MIRAiE/server_signing_keys/ed25519-<kid>.seed）
+d=/etc/MIRAiE/server_signing_keys
+chk "署名鍵 ed25519-*.seed（apache から読める）" "sudo -u apache sh -c 'ls $d/ed25519-*.seed' | grep -q ."
 
 sec その他
 for a in lg lt cdprd cddev cdsup cdhttpd cdsys upd spu sps art; do
