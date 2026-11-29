@@ -409,6 +409,36 @@ journalctl -n 50 -u mir-skyfish-remote-update.service       # 実行ログを確
 
 
 
+# サーバ用の AWS IoT 証明書（団体サーバから MQTT で放送指示を送るためのもの）を S3 から取得する
+# 端末（ピッチャー・CCB）用の証明書とは別のもの。端末用の証明書は送信できるトピックを絞っている。
+# 事前に EC2 の IAM ロールに、次の権限を付けておくこと
+#   s3:GetObject  arn:aws:s3:::ss-certificates-360491754249-ap-northeast-1-an/alert_server_iot_certs/*
+# Laravel は apache で動くので、root:apache で apache 以外からは読めないようにする。
+CERT_S3=s3://ss-certificates-360491754249-ap-northeast-1-an/alert_server_iot_certs
+CERT_DIR=/etc/MIRAiE/server_iot_certs
+
+sudo mkdir -p "$CERT_DIR"
+for f in AmazonRootCA1.pem server-certificate.pem.crt server-private.pem.key
+do
+	sudo aws s3 cp "$CERT_S3/$f" "$CERT_DIR/$f"
+done
+sudo chown -R root:apache /etc/MIRAiE
+sudo chmod 750 /etc/MIRAiE "$CERT_DIR"
+sudo chmod 640 "$CERT_DIR"/*
+
+# 確認（apache から読めること）
+sudo -u apache head -1 "$CERT_DIR/server-certificate.pem.crt"
+sudo ls -l "$CERT_DIR"
+
+# Laravel の .env に以下を設定する（config/mqtt-client.php が参照する）
+#   MQTT_TLS_CA_FILE=/etc/MIRAiE/server_iot_certs/AmazonRootCA1.pem
+#   MQTT_TLS_CA_PATH=/etc/MIRAiE/server_iot_certs/
+#   MQTT_TLS_CLIENT_CERT_FILE=/etc/MIRAiE/server_iot_certs/server-certificate.pem.crt
+#   MQTT_TLS_CLIENT_CERT_KEY_FILE=/etc/MIRAiE/server_iot_certs/server-private.pem.key
+# 設定後に sudo -u apache php artisan config:cache
+
+
+
 # Laravelの個人情報閲覧ログをCloudWatchにコピーする
 # 事前に EC2 の IAM ロールに CloudWatchAgentServerPolicy を付けておくこと
 # AL2023 には CloudWatch Agent が入っていないのでインストールする
