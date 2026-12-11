@@ -1,7 +1,11 @@
 #[program:BASENAME-queue]
 #process_name=%(program_name)s_%(process_num)02d
 #directory=/var/www/production/BASENAME/live/
-#command=/usr/bin/php artisan queue:work --queue=cbs,critical,high,medium,default,low
+# queue:work は動き続けるとメモリ使用量が増えていくため、次のどれかで終了させ、autorestart で起動し直す
+#   --max-jobs=1000 : 1000 ジョブ処理したら終了
+#   --max-time=3600 : 1時間経ったら終了（処理中のジョブは最後まで終える）
+#   --memory=256    : ジョブ終了時に 256MB を超えていたら終了
+#command=/usr/bin/php artisan queue:work --queue=cbs,critical,high,medium,default,low --max-jobs=1000 --max-time=3600 --memory=256
 #autostart=true
 #autorestart=true
 #user=apache

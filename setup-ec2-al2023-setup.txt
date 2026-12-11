@@ -38,6 +38,23 @@ echo '言語設定...'
 sudo dnf install -y glibc-langpack-ja
 sudo localectl set-locale LANG=ja_JP.UTF-8
 
+echo 'swap 作成...'
+# AL2023 の EC2 には swap が無いため、一時的にメモリが足りなくなっただけで
+# OOM killer が mariadb 等を強制終了してしまう。2GB の swap ファイルを作り、再起動後も有効にする。
+# （/swapfile がすでにあれば作り直さない）
+if [ ! -f /swapfile ]; then
+  sudo dd if=/dev/zero of=/swapfile bs=1M count=2048 status=progress
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile
+fi
+swapon --show=NAME --noheadings | grep -qx /swapfile || sudo swapon /swapfile
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile swap swap defaults 0 0' | sudo tee -a /etc/fstab
+# メモリに余裕があるうちは swap を使わない（swap を使いすぎて遅くならないようにする）
+echo 'vm.swappiness = 10' | sudo tee /etc/sysctl.d/99-swappiness.conf
+sudo sysctl -p /etc/sysctl.d/99-swappiness.conf
+swapon --show
+free -h
+
 echo 'httpdをインストール...'
 sudo dnf install -y httpd
 
@@ -140,6 +157,22 @@ echo "extension=imagick.so" | sudo tee /etc/php.d/50-imagick.ini
 
 # laravelをapacheで動かす
 sudo cp /etc/php-fpm.d/www.conf /etc/php-fpm.d/www.conf.original
+
+# php-fpm のワーカー数を制限する
+# 既定の pm.max_children = 50 のままだと、ワーカー1つが 100〜180MB 使うため最大 5〜9GB になり、
+# t3.medium (4GB) ではメモリが足りずに OOM killer が mariadb を止めてしまう。
+# max_children の目安: (メモリ − MariaDB 1GB − queue:work 0.7GB − OS 0.3GB) ÷ 150MB
+#   メモリ 4GB → 10 / 8GB → 40
+# pm.max_requests: 500 リクエストごとにワーカーを作り直し、メモリリークが溜まらないようにする（既定は 0 = 作り直さない）
+sudo sed -i -E \
+  -e 's/^;?pm\.max_children *=.*/pm.max_children = 10/' \
+  -e 's/^;?pm\.start_servers *=.*/pm.start_servers = 3/' \
+  -e 's/^;?pm\.min_spare_servers *=.*/pm.min_spare_servers = 2/' \
+  -e 's/^;?pm\.max_spare_servers *=.*/pm.max_spare_servers = 5/' \
+  -e 's/^;?pm\.max_requests *=.*/pm.max_requests = 500/' \
+  /etc/php-fpm.d/www.conf
+diff /etc/php-fpm.d/www.conf.original /etc/php-fpm.d/www.conf
+sudo php-fpm -t
 
 # apache と ec2-user の両方で Laravel のログ・一時ファイルを読み書きできるようにする
 # 1. ec2-user を apache グループに入れる（再ログイン後に有効）

@@ -16,6 +16,14 @@ chk "ja_JP ロケールが使える"     "locale -a | grep -qi '^ja_JP.utf8'"
 echo "未適用の更新数を確認中..."
 echo "     未適用の更新数: $(dnf check-update -q 2>/dev/null | grep -c '^[a-zA-Z0-9]')"
 
+sec swap
+chk "/swapfile が有効"           "swapon --show=NAME --noheadings | grep -qx /swapfile"
+chk "swap 2GB 以上"              "[ \$(awk '/^SwapTotal/{print \$2}' /proc/meminfo) -ge 2000000 ]"
+chk "/etc/fstab に /swapfile"    "grep -q '^/swapfile ' /etc/fstab"
+chk "/swapfile は 600"           "[ \"\$(sudo stat -c %a /swapfile)\" = 600 ]"
+chk "vm.swappiness = 10"         "[ \"\$(sysctl -n vm.swappiness)\" = 10 ]"
+free -h
+
 sec サービス（起動中 / 自動起動）
 for s in httpd php-fpm redis6 mariadb supervisord crond amazon-cloudwatch-agent; do
   a=$(systemctl is-active $s 2>&1); e=$(systemctl is-enabled $s 2>&1)
@@ -72,6 +80,26 @@ EOF
 chk "php-fpm user = apache"   "grep -q '^user = apache' /etc/php-fpm.d/www.conf"
 chk "php-fpm group = apache"  "grep -q '^group = apache' /etc/php-fpm.d/www.conf"
 chk "php-fpm ワーカーが apache で動いている" "ps -o user= -C php-fpm | grep -q apache"
+# php-fpm のワーカー数（max_children はメモリから計算した目安以下ならOK）
+fpm(){ grep -E "^$1 *=" /etc/php-fpm.d/www.conf | tail -1 | sed -E 's/.*= *//'; }
+while read k v; do
+  a=$(fpm $k)
+  [ "$a" = "$v" ] && ok "php-fpm $k = $a" || ng "php-fpm $k = ${a:-未設定}（期待値 $v）"
+done <<'EOF'
+pm dynamic
+pm.start_servers 3
+pm.min_spare_servers 2
+pm.max_spare_servers 5
+pm.max_requests 500
+EOF
+mem=$(awk '/^MemTotal/{print int($2/1024)}' /proc/meminfo)
+lim=$(( (mem - 2000) / 150 )); [ $lim -lt 2 ] && lim=2
+mc=$(fpm pm.max_children)
+[ -n "$mc" ] && [ "$mc" -le "$lim" ] && ok "php-fpm pm.max_children = $mc（目安 $lim 以下 / メモリ ${mem}MB）" \
+  || ng "php-fpm pm.max_children = ${mc:-未設定}（目安 $lim 以下 / メモリ ${mem}MB）"
+chk "php-fpm 設定の構文OK"     "sudo php-fpm -t"
+n=$(ps -o user= -C php-fpm | grep -c apache)
+echo "     php-fpm ワーカー数: $n / 合計 RSS: $(ps -o rss= -C php-fpm | awk '{s+=$1} END {print int(s/1024)}')MB"
 chk "php 8.4"                 "php -r 'exit(PHP_VERSION_ID >= 80400 && PHP_VERSION_ID < 80500 ? 0 : 1);'"
 chk "redis 拡張は dnf 版のみ（50-redis.ini は php8.4-pecl-redis6 のもの）" "[ ! -e /etc/php.d/50-redis.ini ] || rpm -qf /etc/php.d/50-redis.ini"
 
