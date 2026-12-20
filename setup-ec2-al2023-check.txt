@@ -36,7 +36,25 @@ for t in dnf-automatic.timer mir-skyfish-host-status.timer mir-skyfish-remote-up
   a=$(systemctl is-active $t 2>&1); e=$(systemctl is-enabled $t 2>&1)
   [ "$a" = active ] && ok "$t ($a/$e)" || ng "$t ($a/$e)  ※remote-update は本番のみ"
 done
-chk "host-status は10分毎" "grep -q '^OnCalendar=\*-\*-\* \*:00/10:01' /etc/systemd/system/mir-skyfish-host-status.timer"
+# host-status（全環境）: 10分毎を基準に 0〜8 分の間で、サーバごとに決まった時刻に実行する
+ht=/etc/systemd/system/mir-skyfish-host-status.timer
+chk "host-status は10分毎 (OnCalendar=*:00/10:00)"  "grep -q '^OnCalendar=\*-\*-\* \*:00/10:00' $ht"
+chk "host-status 揺らぎ (RandomizedDelaySec=480)"  "grep -q '^RandomizedDelaySec=480' $ht"
+chk "host-status 揺らぎをサーバごとに固定"          "grep -q '^FixedRandomDelay=true' $ht"
+chk "host-status AccuracySec=1s"                    "grep -q '^AccuracySec=1s' $ht"
+chk "host-status の設定が systemd に反映済み"       "[ \"\$(systemctl show -p FixedRandomDelay --value mir-skyfish-host-status.timer)\" = yes ]"
+# remote-update（本番のみ）: 毎分 5〜55 秒の間で、サーバごとに決まった秒に実行する
+rt=/etc/systemd/system/mir-skyfish-remote-update.timer
+if [ -f $rt ]; then
+  chk "remote-update は毎分 (OnCalendar=*:*:05)"     "grep -q '^OnCalendar=\*-\*-\* \*:\*:05' $rt"
+  chk "remote-update 揺らぎ (RandomizedDelaySec=50)" "grep -q '^RandomizedDelaySec=50' $rt"
+  chk "remote-update 揺らぎをサーバごとに固定"       "grep -q '^FixedRandomDelay=true' $rt"
+  chk "remote-update AccuracySec=1s"                 "grep -q '^AccuracySec=1s' $rt"
+  # ファイルを直しても daemon-reload / restart しないと効かないので、systemd が読み込んでいる値も見る
+  chk "remote-update の設定が systemd に反映済み"    "[ \"\$(systemctl show -p FixedRandomDelay --value mir-skyfish-remote-update.timer)\" = yes ]"
+else
+  echo "     mir-skyfish-remote-update.timer なし（本番環境でなければ問題なし）"
+fi
 systemctl list-timers --all --no-pager | grep -E 'dnf-automatic|skyfish'
 
 sec dnf-automatic
