@@ -193,12 +193,19 @@ diff /etc/php.ini.default /etc/php.ini || true
 # =============================================================================
 step "ImageMagick / imagick"
 sudo dnf install -y ImageMagick ImageMagick-devel
-if php -m 2>/dev/null | grep -qix imagick; then
-  info "imagick はインストール済み"
+# pecl でインストール済みなら pecl install はしない（"already installed" で失敗するため）
+if sudo pecl list 2>/dev/null | grep -qi '^imagick '; then
+  info "pecl の imagick はインストール済み"
 else
   # pecl が ImageMagick のインストール先を聞いてくるので、Enter（自動検出）を送る
   printf '\n' | sudo pecl install imagick
+fi
+# PHP が imagick を読み込んでいなければ ini を作る（すでに読み込んでいれば二重読込みになるので作らない）
+if php -m 2>/dev/null | grep -qix imagick; then
+  info "imagick は PHP に読み込まれている"
+else
   echo "extension=imagick.so" | sudo tee /etc/php.d/50-imagick.ini >/dev/null
+  info "/etc/php.d/50-imagick.ini を作成"
 fi
 # redis 拡張は dnf の php8.4-pecl-redis6 で入るので、pecl install redis はしない（二重読込みになる）
 php -r 'echo "  - ", Imagick::getVersion()["versionString"], PHP_EOL;' || warn "imagick が読み込めません（php -m | grep imagick で確認）"
