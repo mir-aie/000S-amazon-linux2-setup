@@ -1,18 +1,25 @@
 #
-# Skyfish 本番プログラム更新スクリプト（mir-skyfish-remote-update.service）を10分毎に起動するタイマー
+# Skyfish 本番プログラム更新スクリプト（mir-skyfish-remote-update.service）を1分毎に起動するタイマー
 #
 # https://documentation.suse.com/ja-jp/sle-micro/6.0/html/Micro-systemd-working-with-timers/index.html#systemd-timer-types-realtime
 #
 # /etc/systemd/system/mir-skyfish-remote-update.timer
 
 [Unit]
-Description="Run Skyfish remote update every 10 minutes"
+Description="Run Skyfish remote update every minute"
 
 [Timer]
-# 毎日（土日を含む）10分毎（00,10,20,30,40,50分）の 01 秒に実行する
-# 書式は 曜日 年-月-日 時:分:秒（曜日を省略すると毎日）
-# 分の "00/10" は「00分から10分間隔」の意味
-OnCalendar=*-*-* *:00/10:01
+# 毎分 5〜55 秒の間に実行する
+# 書式は 曜日 年-月-日 時:分:秒（曜日を省略すると毎日）。"*:*:05" は「毎分 5 秒」の意味
+OnCalendar=*-*-* *:*:05
+
+# 多数の EC2 から deploy サーバへ同じ瞬間にアクセスしないよう、0〜50 秒ずらす（5 秒 + 0〜50 秒 = 5〜55 秒）
+RandomizedDelaySec=50
+# ずらす秒数をサーバごとに固定する（machine-id とユニット名から決まる）。
+# 毎回ランダムだと間隔が 10〜110 秒でばらつくが、固定なら各サーバはきっちり 60 秒間隔のまま、サーバ同士だけ分散する
+FixedRandomDelay=true
+# 既定の AccuracySec=1min だと systemd が最大 1 分まとめて遅らせることがあり、上のずらしが崩れるので 1 秒にする
+AccuracySec=1s
 
 # 起動するサービス
 Unit=mir-skyfish-remote-update.service
