@@ -242,7 +242,11 @@ sudo systemctl is-enabled mariadb
 
 sudo mysql_secure_installation
 
-sudo dnf install -y gcc gcc-c++ make autoconf automake libtool
+# 1. dnf版を削除
+sudo dnf remove -y sox
+
+sudo dnf install -y gcc gcc-c++ make autoconf automake libtool \
+  libsndfile-devel flac-devel libvorbis-devel libogg-devel
 
 # libmad (デコード)
 sudo -i
@@ -258,10 +262,19 @@ curl -LO https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.ta
 tar xzf lame-3.100.tar.gz && cd lame-3.100
 ./configure --prefix=/usr/local && make && sudo make install
 
-# filesからバイナリを取得
-cd /tmp/
-curl -fO https://raw.githubusercontent.com/mir-aie/000S-amazon-linux2-setup/master/files/bin/al2023/sox
-sudo mv sox /usr/bin/sox
+# soxのビルド
+cd /usr/local/src
+sudo curl -LO https://downloads.sourceforge.net/project/sox/sox/14.4.2/sox-14.4.2.tar.gz
+sudo tar xzf sox-14.4.2.tar.gz
+sudo chown -R $USER sox-14.4.2
+cd sox-14.4.2
+CPPFLAGS=-I/usr/local/include LDFLAGS=-L/usr/local/lib ./configure --prefix=/usr
+make -j$(nproc) && sudo make install
+sudo ldconfig
+
+# 確認(mp3 が表示されればOK)
+which sox            # /usr/bin/sox になっているはず
+sox -h | grep -o mp3
 
 
 # ffmpeg / ffprobe
@@ -298,12 +311,11 @@ sudo -u apache /usr/local/bin/ffmpeg -version | head -1
 echo 'laravelコンテンツ用ディレクトリ作成...'
 # 誰でも書ける (a+w) にはせず、ec2-user と apache グループだけが書けるようにする
 # 2775 の 2 (setgid) で、配下に作ったディレクトリも apache グループを引き継ぐ
-sudo mkdir -p /var/www/dev
-sudo chown ec2-user:apache /var/www/dev
-sudo chmod 2775 /var/www/dev
-#sudo mkdir -p /var/www/production
-#sudo chown ec2-user:apache /var/www/production
-#sudo chmod 2775 /var/www/production
+
+# 本番環境用
+sudo mkdir -p /var/www/production
+sudo chown ec2-user:apache /var/www/production
+sudo chmod 2775 /var/www/production
 
 # laravel logローテート設定...
 # 本番環境用
@@ -315,6 +327,11 @@ sudo chgrp root /etc/logrotate.d/laravel.conf
 sudo chmod 0644 /etc/logrotate.d/laravel.conf
 
 # 開発環境用
+# 開発環境用
+sudo mkdir -p /var/www/dev
+sudo chown ec2-user:apache /var/www/dev
+sudo chmod 2775 /var/www/dev
+
 curl -fo laravel_dev https://raw.githubusercontent.com/mir-aie/000S-amazon-linux2-setup/master/files/etc_logrotated_laravel_dev.txt
 sudo mv laravel_dev /etc/logrotate.d/laravel_dev.conf
 sudo chown root /etc/logrotate.d/laravel_dev.conf
@@ -435,10 +452,7 @@ sudo systemctl start crond
 echo 'git用のsshの登録'
 ssh-keygen -t ed25519 -C "dev@mir-ai.co.jp"
 
-cat ~/.ssh/id_ed25519.pub
-**** STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP 
-**** 表示された公開鍵をサーバ名とともにメモする
-**** STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP 
+
 
 git config --global user.name %SERVER_NAME_HERE%
 git config --global user.email dev@mir-ai.co.jp
@@ -536,34 +550,16 @@ Webサーバーを動かすユーザーはapacheに統一する
 
 対策1：実行ユーザーを apache に揃える（根本対策）
 
-# 手動実行
-sudo -u apache php artisan xxx
-
-# ec2-user の ~/.bashrc にエイリアスを入れておくと楽です
-alias art='sudo -u apache php /var/www/xxx/artisan'
-次のものも apache で動かします。
-
-スケジューラ：sudo crontab -u apache -e に * * * * * php /path/artisan schedule:run
-キューワーカー：supervisor や systemd の設定で user=apache
-デプロイ後の config:cache や view:cache なども sudo -u apache で実行する
-対策2：うっかり ec2-user で実行しても壊れないようにする（保険）
-グループ書き込みを許可しておくと、どちらのユーザーで作ったファイルも両方から書けるようになります。
-
-
 sudo usermod -aG apache ec2-user
 sudo chown -R apache:apache storage bootstrap/cache
 sudo chmod -R ug+rwX storage bootstrap/cache
-sudo find storage bootstrap/cache -type d -exec chmod g+s {} \;   # 新しいディレクトリにもグループ apache を引き継がせる
-さらに、新しく作られるファイルがグループで書き込めるように umask を 002 にします。
+sudo find storage bootstrap/cache -type d -exec chmod g+s {} \;   # 新しいディレクトリにもグループ apache を引き継がせる。さらに、新しく作られるファイルがグループで書き込めるように umask を 002 にします。
 
 php-fpm：sudo systemctl edit php-fpm で [Service] の下に UMask=0002
 ec2-user：~/.bashrc に umask 002
-このプロジェクトで気になった点
 config/logging.php:145 で audit ログが 'permission' => 0644 になっています。このため、日付が変わって最初に書き込んだユーザーしかそのファイルに書けません。対策2を取る場合は 0664 に変更してください。他のチャンネルも含めて揃えておくと安心です。
 
-まずは対策1（sudo -u apache に統一）だけでも、ご相談の問題はほぼ解消するはずです。
 ============================================
-
 
 ＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝
 SMTPサーバと一括配信システムとの連携
@@ -652,3 +648,12 @@ Laravel のログに [JALERT] run as uid=1000 user=ec2-user が出ることも�
 
 # 再起動しないと色々おかしい
 sudo reboot now
+
+
+
+
+
+cat ~/.ssh/id_ed25519.pub
+**** STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP 
+**** 表示された公開鍵をサーバ名とともにメモする
+**** STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP STOP 
