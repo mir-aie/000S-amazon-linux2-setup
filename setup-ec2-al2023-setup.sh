@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/bash
 # =============================================================================
 # Amazon Linux 2023 (EC2) セットアップスクリプト
 #   setup-ec2-al2023-setup.txt（手でコピペする版）をスクリプトにしたもの。
@@ -43,7 +43,15 @@ if [ "$(id -u)" -eq 0 ]; then
   echo "root ではなく ec2-user で実行してください（必要なところは sudo で実行します）" >&2
   exit 1
 fi
-sudo -v || { echo "sudo が使えません" >&2; exit 1; }
+if ! sudo -n true 2>/dev/null; then
+  echo "このサーバの sudo はパスワードが必要です。ec2-user のパスワードを入力してください。" >&2
+  sudo -v || {
+    echo "sudo が使えません。ec2-user のパスワードが分からない場合は、sudo できる別の方法" >&2
+    echo "（SSM Session Manager 等）で /etc/sudoers.d/90-cloud-init-users に次の1行を入れてから再実行してください:" >&2
+    echo "  ec2-user ALL=(ALL) NOPASSWD:ALL" >&2
+    exit 1
+  }
+fi
 
 # ---------------------------------------------------------------- ログ・共通関数
 LOG=~/setup-ec2-al2023-$(date +%Y%m%d-%H%M%S).log
