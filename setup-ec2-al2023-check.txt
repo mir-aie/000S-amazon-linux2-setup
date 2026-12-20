@@ -108,7 +108,6 @@ chk "ec2-user が apache グループ" "id -nG ec2-user | grep -qw apache"
 chk "php-fpm UMask=0002"        "grep -q '^UMask=0002' /etc/systemd/system/php-fpm.service.d/umask.conf"
 chk "~/.bashrc に umask 0002"   "grep -q '^umask 0002' ~/.bashrc"
 chk "acl (setfacl) あり"        "command -v setfacl"
-chk "supervisord umask=002"     "sudo grep -q '^umask=002' /etc/supervisord/supervisord.conf"
 pecl list 2>/dev/null
 
 sec Redis / MariaDB
@@ -159,6 +158,12 @@ chk "9001 応答あり"            "curl -s -o /dev/null http://127.0.0.1:9001/"
 chk "9001 認証あり (401)"      "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9001/)\" = 401 ]"
 chk "conf は root のみ (600)"  "[ \"\$(sudo stat -c %a $c)\" = 600 ]"
 chk "/etc/supervisord.conf リンク" "[ \"\$(readlink /etc/supervisord.conf)\" = $c ]"
+# conf の umask=002 は再起動しないと効かないので、動いている supervisord の umask も見る
+chk "conf に umask=002"          "sudo grep -q '^umask=002' $c"
+p=$(systemctl show -p MainPID --value supervisord)
+u=$(awk '/^Umask:/{print $2}' /proc/$p/status 2>/dev/null)
+[ "$u" = 0002 ] && ok "動いている supervisord の umask = $u" \
+  || ng "動いている supervisord の umask = ${u:-不明}（期待値 0002。conf を直した後なら sudo systemctl restart supervisord）"
 sudo /usr/local/bin/supervisorctl -c $c status
 
 sec ~/bin スクリプト
