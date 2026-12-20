@@ -10,6 +10,9 @@ ExecStart=/usr/local/bin/supervisord -n -c /etc/supervisord/supervisord.conf
 ExecReload=/usr/local/bin/supervisorctl -c /etc/supervisord/supervisord.conf reload
 Restart=on-failure
 User=root
+# queue worker が作るファイルをグループ書込み可にする（apache / ec2-user 共有）。
+# -n で動かすと supervisord.conf の [supervisord] umask= は使われない（デーモン化するときだけ効く）ので、ここで指定する。
+UMask=0002
 
 [Install]
 WantedBy=multi-user.target

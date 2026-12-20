@@ -158,12 +158,13 @@ chk "9001 応答あり"            "curl -s -o /dev/null http://127.0.0.1:9001/"
 chk "9001 認証あり (401)"      "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9001/)\" = 401 ]"
 chk "conf は root のみ (600)"  "[ \"\$(sudo stat -c %a $c)\" = 600 ]"
 chk "/etc/supervisord.conf リンク" "[ \"\$(readlink /etc/supervisord.conf)\" = $c ]"
-# conf の umask=002 は再起動しないと効かないので、動いている supervisord の umask も見る
-chk "conf に umask=002"          "sudo grep -q '^umask=002' $c"
+# supervisord は -n で動かすので conf の umask= は効かない。umask は supervisord.service の UMask=0002 で設定する
+chk "supervisord.service に UMask=0002" "grep -q '^UMask=0002' /etc/systemd/system/supervisord.service"
+# 設定は再起動しないと効かないので、動いている supervisord（queue worker はこれを引き継ぐ）の umask も見る
 p=$(systemctl show -p MainPID --value supervisord)
 u=$(awk '/^Umask:/{print $2}' /proc/$p/status 2>/dev/null)
 [ "$u" = 0002 ] && ok "動いている supervisord の umask = $u" \
-  || ng "動いている supervisord の umask = ${u:-不明}（期待値 0002。conf を直した後なら sudo systemctl restart supervisord）"
+  || ng "動いている supervisord の umask = ${u:-不明}（期待値 0002。UMask=0002 を入れた後なら sudo systemctl daemon-reload && sudo systemctl restart supervisord）"
 sudo /usr/local/bin/supervisorctl -c $c status
 
 sec ~/bin スクリプト

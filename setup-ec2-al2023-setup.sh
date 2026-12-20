@@ -396,7 +396,7 @@ sed -i -E \
   -e 's|^;serverurl=http://127\.0\.0\.1:9001|serverurl=http://127.0.0.1:9001|' \
   -e 's/^;\[include\]/[include]/' \
   -e 's|^;files = relative/directory/\*\.ini|files = /etc/supervisord/conf.d/*.conf|' \
-  -e 's/^;umask=022/umask=002/' \
+  -e 's/^;umask=022( +; process file creation umask)/umask=002\1/' \
   "$SUP_NEW"
 # 管理画面 (127.0.0.1:9001) に認証をかける。認証なしだと apache 等サーバ上の誰でもキューを止め・起動できる。
 # [inet_http_server] と [supervisorctl] に同じ ID / パスワードを入れる。
@@ -442,11 +442,15 @@ rm -f "$SUP_NEW"
 sudo chmod 600 $SUP
 sudo ln -sf $SUP /etc/supervisord.conf
 fetch etc_systemd_system_supervisord_service.txt "$WORK/supervisord.service"
-sudo install -m 0644 "$WORK/supervisord.service" /etc/systemd/system/supervisord.service
+# supervisord は -n で動かすので conf の umask は効かない。queue worker の umask 002 は service の UMask=0002 で設定する
+if ! cmp -s "$WORK/supervisord.service" /etc/systemd/system/supervisord.service; then
+  sudo install -m 0644 "$WORK/supervisord.service" /etc/systemd/system/supervisord.service
+  SUP_CHANGED=1
+fi
 sudo systemctl daemon-reload
 if [ "$SUP_CHANGED" = 1 ] && systemctl is-active -q supervisord; then
   # 再起動するとキューワーカーも全部再起動するので、スクリプトでは再起動しない
-  todo "supervisord.conf を変更したので、キューが空いている時間に再起動する
+  todo "supervisord の設定 (supervisord.conf / supervisord.service) を変更したので、キューが空いている時間に再起動する
        sudo systemctl restart supervisord
        確認: curl -s -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:9001/  → 401 / sudo /usr/local/bin/supervisorctl status"
 fi
