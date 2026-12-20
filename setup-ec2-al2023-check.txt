@@ -144,7 +144,9 @@ sec ディレクトリ / logrotate
 chk "/var/www/dev ec2-user:apache 2775"  "[ \"\$(stat -c '%U:%G %a' /var/www/dev)\" = 'ec2-user:apache 2775' ]"
 for f in /etc/logrotate.d/laravel.conf /etc/logrotate.d/laravel_dev.conf; do
   chk "$f root:root 644" "[ \"\$(stat -c '%U:%G %a' $f)\" = 'root:root 644' ]"
-  chk "$f 構文OK"        "! sudo logrotate -d $f 2>&1 | grep -qi 'error'"
+  # logrotate のエラーは行頭が "error:"。単に error を探すと 400L-error-... のようなパス名にも一致してしまう
+  e=$(sudo logrotate -d $f 2>&1 | grep '^error:')
+  [ -z "$e" ] && ok "$f logrotate -d でエラーなし" || { ng "$f logrotate -d でエラーあり"; echo "$e" | sed 's/^/       /'; }
   chk "$f compress / notifempty" "grep -q '^ *compress' $f && grep -q '^ *notifempty' $f"
 done
 
