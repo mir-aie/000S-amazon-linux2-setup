@@ -82,18 +82,20 @@ chk "php-fpm group = apache"  "grep -q '^group = apache' /etc/php-fpm.d/www.conf
 chk "php-fpm ワーカーが apache で動いている" "ps -o user= -C php-fpm | grep -q apache"
 # php-fpm のワーカー数（max_children はメモリから計算した目安以下ならOK）
 fpm(){ grep -E "^$1 *=" /etc/php-fpm.d/www.conf | tail -1 | sed -E 's/.*= *//'; }
+mem=$(awk '/^MemTotal/{print int($2/1024)}' /proc/meminfo)
+lim=$(( (mem - 2000) / 150 )); [ $lim -lt 2 ] && lim=2
+# setup と同じ計算：通常は 3 / 2 / 5。max_children が小さいときはそれに合わせて小さくなる
+xs=$(( lim < 5 ? lim : 5 ))
 while read k v; do
   a=$(fpm $k)
   [ "$a" = "$v" ] && ok "php-fpm $k = $a" || ng "php-fpm $k = ${a:-未設定}（期待値 $v）"
-done <<'EOF'
+done <<EOF
 pm dynamic
-pm.start_servers 3
-pm.min_spare_servers 2
-pm.max_spare_servers 5
+pm.start_servers $(( xs < 3 ? xs : 3 ))
+pm.min_spare_servers $(( xs < 2 ? xs : 2 ))
+pm.max_spare_servers $xs
 pm.max_requests 500
 EOF
-mem=$(awk '/^MemTotal/{print int($2/1024)}' /proc/meminfo)
-lim=$(( (mem - 2000) / 150 )); [ $lim -lt 2 ] && lim=2
 mc=$(fpm pm.max_children)
 [ -n "$mc" ] && [ "$mc" -le "$lim" ] && ok "php-fpm pm.max_children = $mc（目安 $lim 以下 / メモリ ${mem}MB）" \
   || ng "php-fpm pm.max_children = ${mc:-未設定}（目安 $lim 以下 / メモリ ${mem}MB）"
@@ -180,6 +182,18 @@ chk "*.sh / *.py に実行権" "[ -z \"\$(find ~/bin \( -name '*.sh' -o -name '*
 sec systemd ユニット
 sudo systemd-analyze verify /etc/systemd/system/mir-skyfish-*.{service,timer} 2>&1 | grep -v '^$' || ok "verify エラーなし"
 ls -l /etc/systemd/system/ | grep -iE 'skyfish|BASENAME|supervisord'
+
+# Laravel 用のユニット (mir-*L*) は apache で動かす（root や ec2-user で動くと storage のパーミッションが崩れる）
+# User= / Group= は .service にだけ書くので .timer は対象外。drop-in も含めた実際の値を systemctl show で見る
+n=0
+for f in /etc/systemd/system/mir-*L*.service; do
+  [ -e "$f" ] || continue; n=$((n + 1))
+  u=$(basename "$f")
+  usr=$(systemctl show -p User --value "$u"); grp=$(systemctl show -p Group --value "$u")
+  [ "$usr" = apache ] && [ "$grp" = apache ] && ok "$u User=$usr Group=$grp" \
+    || ng "$u User=${usr:-未設定(root)} Group=${grp:-未設定}（期待値 apache / apache）"
+done
+[ $n -gt 0 ] || echo "     mir-*L*.service なし"
 
 sec CloudWatch Agent
 # fetch-config で読み込んだ設定は amazon-cloudwatch-agent.d/ の下に移される

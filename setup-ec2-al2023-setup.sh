@@ -217,12 +217,18 @@ step "php-fpm（ワーカー数・apache と ec2-user の共有設定）"
 # max_children の目安: (メモリ − MariaDB 1GB − queue:work 0.7GB − OS 0.3GB) ÷ 150MB（4GB → 13 / 8GB → 41）
 MEM_MB=$(awk '/^MemTotal/{print int($2/1024)}' /proc/meminfo)
 MAX_CHILDREN=$(( (MEM_MB - 2000) / 150 )); [ "$MAX_CHILDREN" -lt 2 ] && MAX_CHILDREN=2
-info "メモリ ${MEM_MB}MB → pm.max_children = $MAX_CHILDREN"
+# php-fpm は min_spare ≦ start ≦ max_spare ≦ max_children でないと起動しないので、
+# 通常は 2 / 3 / 5 にし、メモリが少なく max_children が小さいときは max_children に合わせて小さくする
+MAX_SPARE=$(( MAX_CHILDREN < 5 ? MAX_CHILDREN : 5 ))
+MIN_SPARE=$(( MAX_SPARE < 2 ? MAX_SPARE : 2 ))
+START_SERVERS=$(( MAX_SPARE < 3 ? MAX_SPARE : 3 ))
+info "メモリ ${MEM_MB}MB → pm.max_children = $MAX_CHILDREN / start_servers = $START_SERVERS / min_spare = $MIN_SPARE / max_spare = $MAX_SPARE"
+[ "$MEM_MB" -lt 3500 ] && warn "メモリが ${MEM_MB}MB しかありません。php-fpm のワーカーを $MAX_CHILDREN に絞りました（4GB 以上を推奨）"
 sudo sed -i -E \
   -e "s/^;?pm\.max_children *=.*/pm.max_children = $MAX_CHILDREN/" \
-  -e 's/^;?pm\.start_servers *=.*/pm.start_servers = 3/' \
-  -e 's/^;?pm\.min_spare_servers *=.*/pm.min_spare_servers = 2/' \
-  -e 's/^;?pm\.max_spare_servers *=.*/pm.max_spare_servers = 5/' \
+  -e "s/^;?pm\.start_servers *=.*/pm.start_servers = $START_SERVERS/" \
+  -e "s/^;?pm\.min_spare_servers *=.*/pm.min_spare_servers = $MIN_SPARE/" \
+  -e "s/^;?pm\.max_spare_servers *=.*/pm.max_spare_servers = $MAX_SPARE/" \
   -e 's/^;?pm\.max_requests *=.*/pm.max_requests = 500/' \
   /etc/php-fpm.d/www.conf
 diff /etc/php-fpm.d/www.conf.original /etc/php-fpm.d/www.conf || true
