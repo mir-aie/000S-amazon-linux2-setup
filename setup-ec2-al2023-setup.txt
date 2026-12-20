@@ -26,7 +26,7 @@ echo latest | sudo tee /etc/dnf/vars/releasever
 
 # パッケージが存在するかを確認する
 for p in php8.4-pecl-apcu php8.4-pecl-igbinary php8.4-pecl-redis6 php8.4-pecl-msgpack \
-         php-pear ImageMagick ImageMagick-devel sox redis6 python3-boto3 \
+         php-pear ImageMagick ImageMagick-devel redis6 python3-boto3 \
          amazon-cloudwatch-agent postfix mariadb1011-server cronie acl libatomic; do
   dnf list -q "$p" >/dev/null 2>&1 && echo "OK  $p" || echo "NG  $p"
 done
@@ -242,8 +242,27 @@ sudo systemctl is-enabled mariadb
 
 sudo mysql_secure_installation
 
-# sox
-sudo dnf install -y sox
+sudo dnf install -y gcc gcc-c++ make autoconf automake libtool
+
+# libmad (デコード)
+sudo -i
+cd /usr/local/src
+curl -LO https://downloads.sourceforge.net/project/mad/libmad/0.15.1b/libmad-0.15.1b.tar.gz
+tar xzf libmad-0.15.1b.tar.gz && cd libmad-0.15.1b
+sed -i 's/-fforce-mem//' configure      # 新しいgccでのビルドエラー回避
+./configure --prefix=/usr/local && make && sudo make install
+
+# LAME (エンコード)
+cd /usr/local/src
+curl -LO https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+tar xzf lame-3.100.tar.gz && cd lame-3.100
+./configure --prefix=/usr/local && make && sudo make install
+
+# filesからバイナリを取得
+cd /tmp/
+curl -fO https://raw.githubusercontent.com/mir-aie/000S-amazon-linux2-setup/master/files/bin/al2023/sox
+sudo mv sox /usr/bin/sox
+
 
 # ffmpeg / ffprobe
 # AL2023 の標準リポジトリには ffmpeg が無いため、静的ビルド (https://johnvansickle.com/ffmpeg/) を入れる

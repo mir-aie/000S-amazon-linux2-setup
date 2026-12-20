@@ -131,6 +131,16 @@ for c in "git --version" "composer --version" "node -v" "npm -v" "sox --version"
 done
 chk "python: boto3"  "python3 -c 'import boto3'"
 
+sec sox（mp3 対応）
+echo "     sox: $(command -v sox)"
+chk "sox が mp3 形式に対応"     "sox -h 2>&1 | grep '^AUDIO FILE FORMATS' | grep -qw mp3"
+# 実際に mp3 を書き出して（lame）、読み戻せるか（libmad / mpg123）を確認する。apache からも確認する
+t=$(mktemp -d); chmod 777 $t
+chk "sox で mp3 書き出し"       "sox -n -r 16000 -c 1 $t/test.mp3 synth 0.5 sine 440 && test -s $t/test.mp3"
+chk "sox で mp3 読み込み"       "sox $t/test.mp3 -n stat"
+chk "sox で mp3 → wav 変換 (apache)" "sudo -u apache sox $t/test.mp3 $t/test.wav && test -s $t/test.wav"
+sudo rm -rf $t
+
 sec ディレクトリ / logrotate
 chk "/var/www/dev ec2-user:apache 2775"  "[ \"\$(stat -c '%U:%G %a' /var/www/dev)\" = 'ec2-user:apache 2775' ]"
 for f in /etc/logrotate.d/laravel.conf /etc/logrotate.d/laravel_dev.conf; do
