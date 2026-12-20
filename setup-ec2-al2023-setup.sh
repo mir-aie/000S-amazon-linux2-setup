@@ -379,37 +379,77 @@ SUP=/etc/supervisord/supervisord.conf
 sudo dnf install -y python3-pip
 sudo python3 -m pip install supervisor
 sudo mkdir -p /etc/supervisord/conf.d
+# 新規なら雛形から、既存ならその内容から作り、足りない設定（認証・umask 等）を補う。
+# 何度実行しても同じ結果になるようにしてある。
+SUP_NEW="$WORK/supervisord.conf.new"
 if sudo test -f $SUP; then
-  info "$SUP はすでにあるので作り直さない"
+  sudo cat $SUP > "$SUP_NEW"; SUP_EXISTS=1
 else
-  /usr/local/bin/echo_supervisord_conf > "$WORK/supervisord.conf"
-  sudo install -m 0600 "$WORK/supervisord.conf" $SUP
-  sudo cp -p $SUP $SUP.original
-  # 管理画面 (127.0.0.1:9001) に認証をかける（[inet_http_server] と [supervisorctl] に同じ ID / パスワード）
-  SUPERVISOR_PASS=$(openssl rand -hex 16)
-  sudo sed -i \
-    -e "s/;\[inet_http_server\]/[inet_http_server]/" \
-    -e "s/;port=127.0.0.1:9001/port=127.0.0.1:9001/" \
-    -e "s/^;username=user .*/username=supervisor/" \
-    -e "s/^;username=chris .*/username=supervisor/" \
-    -e "s/^;password=123 .*/password=$SUPERVISOR_PASS/" \
-    -e "s|logfile=/tmp/supervisord.log|logfile=/var/log/supervisord.log|" \
-    -e "s|/tmp/supervisord.pid|/var/run/supervisord.pid|" \
-    -e "s|serverurl=unix:///tmp/supervisor.sock|; serverurl=unix:///tmp/supervisor.sock|" \
-    -e "s|;serverurl=http://127.0.0.1:9001|serverurl=http://127.0.0.1:9001|" \
-    -e "s/;\[include\]/[include]/" \
-    -e "s|;files = relative/directory/\*.ini|files = /etc/supervisord/conf.d/*.conf|" \
-    -e "s/^;umask=022/umask=002/" \
-    $SUP
-  unset SUPERVISOR_PASS
-  sudo diff $SUP.original $SUP || true
+  /usr/local/bin/echo_supervisord_conf > "$SUP_NEW"; SUP_EXISTS=0
 fi
+sed -i -E \
+  -e 's/^;\[inet_http_server\]/[inet_http_server]/' \
+  -e 's/^;port=127\.0\.0\.1:9001/port=127.0.0.1:9001/' \
+  -e 's|logfile=/tmp/supervisord\.log|logfile=/var/log/supervisord.log|' \
+  -e 's|/tmp/supervisord\.pid|/var/run/supervisord.pid|' \
+  -e 's|^serverurl=unix://|; serverurl=unix://|' \
+  -e 's|^;serverurl=http://127\.0\.0\.1:9001|serverurl=http://127.0.0.1:9001|' \
+  -e 's/^;\[include\]/[include]/' \
+  -e 's|^;files = relative/directory/\*\.ini|files = /etc/supervisord/conf.d/*.conf|' \
+  -e 's/^;umask=022/umask=002/' \
+  "$SUP_NEW"
+# 管理画面 (127.0.0.1:9001) に認証をかける。認証なしだと apache 等サーバ上の誰でもキューを止め・起動できる。
+# [inet_http_server] と [supervisorctl] に同じ ID / パスワードを入れる。
+# すでにパスワードがあればそれを使い（supervisorctl 側と食い違わないように）、無ければ作る。
+sup_pass() { awk -v want="$1" '/^\[/{s=$1} s==want && /^password=/{sub(/^password=/,""); sub(/[ \t].*/,""); print; exit}' "$SUP_NEW"; }
+SUPERVISOR_PASS=$(sup_pass '[inet_http_server]')
+[ -n "$SUPERVISOR_PASS" ] || SUPERVISOR_PASS=$(sup_pass '[supervisorctl]')
+[ -n "$SUPERVISOR_PASS" ] || SUPERVISOR_PASS=$(openssl rand -hex 16)
+# username= / password= の行（コメントの雛形行も含む）はその場で書き換え、無ければセクションの末尾に足す
+awk -v pass="$SUPERVISOR_PASS" '
+  function flush_missing() {
+    if (tgt) { if (!u) print "username=supervisor"; if (!p) print "password=" pass }
+    for (i = 0; i < blanks; i++) print ""; blanks = 0
+  }
+  /^\[/       { flush_missing(); sec=$1; tgt=(sec=="[inet_http_server]" || sec=="[supervisorctl]"); u=p=0; print; next }
+  /^[ \t]*$/  { blanks++; next }
+  { for (i = 0; i < blanks; i++) print ""; blanks = 0 }
+  tgt && /^;?username=/ { if (!u) print "username=supervisor"; u=1; next }
+  tgt && /^;?password=/ { if (!p) print "password=" pass;      p=1; next }
+  { print }
+  END { flush_missing() }' "$SUP_NEW" > "$SUP_NEW.2"
+mv "$SUP_NEW.2" "$SUP_NEW"
+unset SUPERVISOR_PASS
+grep -q '^\[inet_http_server\]' "$SUP_NEW" || warn "$SUP に [inet_http_server] がありません（手で確認してください）"
+
+if sudo cmp -s "$SUP_NEW" $SUP; then
+  info "$SUP は設定済み"
+  SUP_CHANGED=0
+else
+  if [ "$SUP_EXISTS" = 1 ]; then
+    sudo cp -p $SUP "$SUP.bak.$(date +%Y%m%d-%H%M%S)"
+    info "$SUP に足りない設定を追加しました（元のファイルは $SUP.bak.* に保存）"
+  fi
+  sudo install -m 0600 "$SUP_NEW" $SUP
+  [ "$SUP_EXISTS" = 1 ] || sudo cp -p $SUP $SUP.original
+  # 差分を表示（パスワードは伏せる）
+  sudo diff "$(sudo ls -t $SUP.bak.* $SUP.original 2>/dev/null | head -1)" $SUP \
+    | sed -E 's/^([<>] password=).*/\1********/' || true
+  SUP_CHANGED=1
+fi
+rm -f "$SUP_NEW"
 # パスワードが書かれているので root だけが読めるようにする（supervisorctl は sudo で実行する）
 sudo chmod 600 $SUP
 sudo ln -sf $SUP /etc/supervisord.conf
 fetch etc_systemd_system_supervisord_service.txt "$WORK/supervisord.service"
 sudo install -m 0644 "$WORK/supervisord.service" /etc/systemd/system/supervisord.service
 sudo systemctl daemon-reload
+if [ "$SUP_CHANGED" = 1 ] && systemctl is-active -q supervisord; then
+  # 再起動するとキューワーカーも全部再起動するので、スクリプトでは再起動しない
+  todo "supervisord.conf を変更したので、キューが空いている時間に再起動する
+       sudo systemctl restart supervisord
+       確認: curl -s -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:9001/  → 401 / sudo /usr/local/bin/supervisorctl status"
+fi
 sudo systemctl enable --now supervisord
 
 # =============================================================================
