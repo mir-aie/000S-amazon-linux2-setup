@@ -1,6 +1,6 @@
 #
 # Skyfish 本番プログラムを遠隔で更新するサービス
-# mir-skyfish-remote-update.timer から10分毎に起動される（単体で常駐はしない）
+# mir-skyfish-remote-update.timer から毎分起動される（単体で常駐はしない）
 #
 # /etc/systemd/system/mir-skyfish-remote-update.service
 

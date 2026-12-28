@@ -72,6 +72,16 @@ def main(argvs):
     elif cmd_type == 'rollback':
         exec_rollback(app_code)
 
+    elif cmd_type == 'update_deploy':
+        exec_update_test(app_code)
+        if has_error:
+            # テストの更新に失敗したので live は切り替えない
+            response['message'] = 'Update failed, deploy skipped'
+        else:
+            time.sleep(5)
+            exec_deploy(app_code)
+            response['message'] = 'Update + Deploy OK'
+
     get_git_revision(app_code)
 
     save_finished_request_id()
@@ -89,7 +99,7 @@ def exec_update_test(app_code):
 
     update_env(app_code)
 
-    cmd = "/usr/local/bin/composer install  --optimize-autoloader --no-dev"
+    cmd = "composer install  --optimize-autoloader --no-dev"
     run_cmd(cmd.split())
 
     cmd = "/usr/bin/php artisan optimize:clear"
@@ -103,12 +113,6 @@ def exec_update_test(app_code):
 
     cmd = "/usr/bin/php artisan view:cache"
     run_cmd(cmd.split())
-
-    # cmd = "/usr/local/bin/composer dump-autoload --optimize"
-    # run_cmd(cmd.split())
-
-    #cmd = "sudo /usr/local/bin/supervisorctl reload"
-    #run_cmd(cmd.split())
 
     cmd = "/usr/bin/php artisan queue:restart"
     run_cmd(cmd.split())
