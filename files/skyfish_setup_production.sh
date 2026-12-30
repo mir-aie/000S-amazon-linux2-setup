@@ -179,7 +179,7 @@ env_value() {
 
 echo "GITコード        : $GITNAME"
 echo "gitリポジトリ    : $GIT_SSH"
-echo "アプリコード: $BASENAME"
+echo "アプリコード     : $BASENAME"
 echo "本番URL          : $DOMAIN / test-$DOMAIN"
 echo "設置場所         : $DIR/sky (live), $DIR/fish (test)"
 echo ".env             : deploy から取得"

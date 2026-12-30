@@ -169,7 +169,7 @@ abort() {
 
 echo "GITコード        : $GITNAME"
 echo "gitリポジトリ    : $GIT_SSH"
-echo "アプリコード: $BASENAME"
+echo "アプリコード     : $BASENAME"
 echo "検証用URL        : $DOMAIN"
 echo "設置場所         : $DIR"
 echo ".env             : ${ENV_SRC:-（指定なし。あとで手で設置する）}"
