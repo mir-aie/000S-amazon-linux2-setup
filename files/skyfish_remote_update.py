@@ -21,6 +21,8 @@ LARAVEL_PERMS_SCRIPT = '/home/ec2-user/bin/laravel_shared_perms.sh'
 FINISHED_REQUEST_FILE = '/home/ec2-user/deploy/remote_deploy_finished_request_id.txt'
 LOG_FILE = '/home/ec2-user/deploy/remote_deploy_log.txt'
 API_HASH_SEED = 'm1ra1eAp1Dep10y'
+# update_deploy で裏更新に失敗し、表反映を行わなかったときのメッセージ (456L 側はこの文字列で判定する)
+UPDATE_FAILED_MESSAGE = 'Update failed, deploy skipped'
 
 response = {}
 instance_id = ''
@@ -76,7 +78,7 @@ def main(argvs):
         exec_update_test(app_code)
         if has_error:
             # テストの更新に失敗したので live は切り替えない
-            response['message'] = 'Update failed, deploy skipped'
+            response['message'] = UPDATE_FAILED_MESSAGE
         else:
             time.sleep(5)
             exec_deploy(app_code)
@@ -349,7 +351,11 @@ def abort(msg):
 
 def report_exit():
     if has_error:
-        response['message'] = f"ERR {error_messages}"
+        if response['message'] == UPDATE_FAILED_MESSAGE:
+            # 表反映を行わなかったことが 456L 側で分かるよう、メッセージを残す
+            response['message'] = f"ERR {UPDATE_FAILED_MESSAGE}: {error_messages}"
+        else:
+            response['message'] = f"ERR {error_messages}"
 
     log_write(response['message'], True)
     put_result()
