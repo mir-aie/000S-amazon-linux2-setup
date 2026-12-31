@@ -23,6 +23,10 @@ LOG_FILE = '/home/ec2-user/deploy/remote_deploy_log.txt'
 API_HASH_SEED = 'm1ra1eAp1Dep10y'
 # update_deploy で裏更新に失敗し、表反映を行わなかったときのメッセージ (456L 側はこの文字列で判定する)
 UPDATE_FAILED_MESSAGE = 'Update failed, deploy skipped'
+# 進捗の一報のメッセージ (456L 側で「裏更新開始」「ファイル設置済」「裏更新完了」と表示する)
+PROGRESS_UPDATE_STARTED = 'Update started'
+PROGRESS_FILES_PLACED = 'Files placed'
+PROGRESS_UPDATE_OK = 'Update OK'
 
 response = {}
 instance_id = ''
@@ -93,6 +97,9 @@ def main(argvs):
     report_exit()
 
 def exec_update_test(app_code):
+    # 「裏更新開始」を一報
+    report_progress(PROGRESS_UPDATE_STARTED)
+
     tgt_dir = f"/var/www/production/{app_code}/test"
     os.chdir(tgt_dir)
 
@@ -103,6 +110,10 @@ def exec_update_test(app_code):
 
     cmd = "composer install  --optimize-autoloader --no-dev"
     run_cmd(cmd.split())
+
+    # 「ファイル設置済」を一報 (git pull・.env 更新・composer install が成功したとき)
+    if not has_error:
+        report_progress(PROGRESS_FILES_PLACED)
 
     cmd = "/usr/bin/php artisan optimize:clear"
     run_cmd(cmd.split())
@@ -126,6 +137,10 @@ def exec_update_test(app_code):
 
     cmd = "sudo killall -USR2 php-fpm"
     run_cmd(cmd.split())
+
+    # 「裏更新完了」を一報 (update_deploy のとき。update は最終結果の 'Update OK' で分かるので送らない)
+    if not has_error and response['command'] == 'update_deploy':
+        report_progress(PROGRESS_UPDATE_OK)
 
     response['message'] = 'Update OK'
 
@@ -348,6 +363,19 @@ def abort(msg):
     log_write(msg)
     put_result()
     exit(1)
+
+def report_progress(message):
+    # 処理の途中経過を 456L に一報する (456L はデプロイ画面に表示するだけで、最終結果としては扱わない)
+    # 一報に失敗しても更新処理は止めない
+    progress = dict(response)
+    progress['message'] = message
+    progress['progress'] = 'Y'
+
+    url = f"https://deploy.pub-sec.net/api/put_result/{progress['instance_id']}/{progress['request_id']}"
+    try:
+        http_call_post(url, {}, progress)
+    except Exception as e:
+        log_write(f"report_progress failed ({message}): {e}")
 
 def report_exit():
     if has_error:
