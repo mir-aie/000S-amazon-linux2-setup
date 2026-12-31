@@ -28,6 +28,10 @@ API_HASH_SEED = 'm1ra1eAp1Dep10y'
 HTTPD_ACCESS_LOGS = '/var/log/httpd/*.access.log'
 # [18/Oct/2026:07:55:12 +0900] -> ('18/Oct/2026:07:55', '+0900')
 ACCESS_LOG_TIME_RE = re.compile(r'\[(\d{2}/\w{3}/\d{4}:\d{2}:\d{2}):\d{2} ([+-]\d{4})\]')
+OS_RELEASE_FILE = '/etc/os-release'
+# PHP 8.4.29 (cli) (built: ...) -> '8.4.29'
+# 起動時の警告 (PHP Warning: ...) が先に出ることがあるので、行頭が「PHP 数字」の行を探す
+PHP_VERSION_RE = re.compile(r'^PHP (\d+\.\d+\.\d+\S*)', re.MULTILINE)
 
 response = {}
 instance_id = ''
@@ -63,6 +67,8 @@ def main(argvs):
     response['proc_num']  = get_proc_num()
     response['top_proc']  = get_top_proc()
     response['access_per_min']  = get_access_per_min()
+    response['os_version']  = get_os_version()
+    response['php_version'] = get_php_version()
 
     # 各サーバがAPIを叩くタイミングをずらす
     if args.no_wait:
@@ -217,6 +223,43 @@ def count_access_log(log_file, time_20_minutes_ago_str, time_1_minutes_ago_str, 
     proc.wait()
 
     return count_20_minutes_ago, count_minutes_ago
+
+def get_os_version(os_release_file = OS_RELEASE_FILE):
+    # /etc/os-release の PRETTY_NAME を返す
+    #   PRETTY_NAME="Amazon Linux 2"                 -> Amazon Linux 2
+    #   PRETTY_NAME="Amazon Linux 2023.12.20261219"  -> Amazon Linux 2023.12.20261219
+    try:
+        with open(os_release_file, encoding='utf-8') as f:
+            for line in f:
+                key, sep, value = line.strip().partition('=')
+                if sep and key == 'PRETTY_NAME':
+                    return value.strip().strip('"\'')
+    except OSError as e:
+        print(e, 'get_os_version : error occurred')
+
+    return ''
+
+def get_php_version():
+    # php --version の1行目からバージョン番号を返す。PHP が入っていなければ空文字
+    #   PHP 8.4.29 (cli) (built: Dec 19 2026 00:00:00) (NTS gcc x86_64) -> 8.4.29
+    php = shutil.which('php') or ('/usr/bin/php' if os.path.exists('/usr/bin/php') else '')
+    if not php:
+        return ''
+
+    try:
+        cmd_results = run_cmd([php, '--version'])
+    except OSError as e:
+        print(e, 'get_php_version : error occurred')
+        return ''
+
+    return parse_php_version(cmd_results)
+
+def parse_php_version(php_version_output):
+    m = PHP_VERSION_RE.search(php_version_output)
+    if m:
+        return m.group(1)
+
+    return ''
 
 def run_cmd(cmd):
     #print ('% ' + ' '.join(cmd))
