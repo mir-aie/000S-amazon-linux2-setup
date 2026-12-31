@@ -373,7 +373,7 @@ def report_progress(message):
 
     url = f"https://deploy.pub-sec.net/api/put_result/{progress['instance_id']}/{progress['request_id']}"
     try:
-        http_call_post(url, {}, progress)
+        http_call_post(url, {}, sign_result(progress))
     except Exception as e:
         log_write(f"report_progress failed ({message}): {e}")
 
@@ -469,8 +469,18 @@ def put_result():
     headers = {
         "Content-Type" : "application/json"
     }
-    result = http_call_post(api_url, headers, response)
+    result = http_call_post(api_url, headers, sign_result(response))
     return result
+
+def sign_result(payload):
+    # 456L が結果報告を確かめられるよう、送信時刻 (rt) とハッシュ (rh) を付ける
+    # rh = sha256("{rt}{API_HASH_SEED}{instance_id}{request_id}{app_code}")
+    signed = dict(payload)
+    request_time = int(time.time())
+    original = f"{request_time}{API_HASH_SEED}{signed['instance_id']}{signed['request_id']}{signed['app_code']}".encode('utf8')
+    signed['rt'] = request_time
+    signed['rh'] = hashlib.sha256(original).hexdigest()
+    return signed
 
 def get_imds_token():
     # AL2023 は IMDSv2 必須（トークンなしの GET は 401 になる）なので、先にトークンを取得する
@@ -540,7 +550,11 @@ def http_call_post(url, headers = {}, payload = {}):
         error_desc = e.read().decode("utf-8").replace("\n", "")
         log_write (f"◇ERROR_RESPONSE : {url}: " + error_desc)
 
-        error_response = json.loads(error_desc)
+        # エラーの応答は JSON とは限らない (認証エラーの 513 など) ので、読めなくても止まらないようにする
+        try:
+            error_response = json.loads(error_desc)
+        except ValueError:
+            error_response = {'status_code': str(e.code), 'message': error_desc[:200]}
         status_code = get_key(error_response, 'status_code')
         message = get_key(error_response, 'message')
         log_write (f"SERVER ERROR: {url}: {status_code} : {message}")
