@@ -141,7 +141,9 @@ def get_proc_num():
 def get_top_proc():
     global proc_white_lists
 
-    cmd_results = run_cmd("/bin/top -c -b -n 1 -w 180".split())
+    # -w は1行の幅。PID〜TIME+ の列で約70文字使うので、180 だとコマンドが約110文字で切れていた。
+    # 456L 側で先頭128文字を記録するので、top の上限の 512 にしてコマンドを切らずに送る
+    cmd_results = run_cmd("/bin/top -c -b -n 1 -w 512".split())
     lines = cmd_results.split("\n")
     if len(lines) >= 8:
         for i in range(8, len(lines)):
