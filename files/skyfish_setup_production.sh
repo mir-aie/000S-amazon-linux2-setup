@@ -5,8 +5,9 @@
 # 本番環境の EC2 サーバに、新しい Laravel プロジェクトを設置するスクリプト
 #   - 設置場所: /var/www/production/<アプリコード>/sky (live) と fish (test) の2か所
 #   - .env は deploy (https://deploy.pub-sec.net/) から取得する（skyfish_setup_env.py）
-#   - httpd の vhost (live / test) / supervisor / systemd timer のファイルを設置し、timer を有効にする
-#   - httpd の再読込み・supervisorctl は行わず、実行するコマンドを最後に表示する
+#   - httpd の vhost (live / test) / supervisor / systemd timer のファイルを設置する
+#   - httpd の再読込み・supervisorctl・timer の有効化は行わず、実行するコマンドを最後に表示する
+#     （timer は旧環境と二重に schedule:run が動かないよう、旧環境を止めてから手で有効にする）
 #
 # 検証環境用は skyfish_setup_dev.sh
 #
@@ -243,14 +244,14 @@ $SUDO install -m 0644 etc_supervisord_confd_conf.txt "$SUPERVISOR_CONF"
 $SUDO install -m 0644 etc_sytemd_system_BASENAME_service.txt "$SERVICE_FILE"
 $SUDO install -m 0644 etc_sytemd_system_BASENAME_timer.txt "$TIMER_FILE"
 
-# 4. timer を有効にする（live で artisan schedule:run を毎分実行）
+# 4. timer のファイルを読み込ませる（有効化はしない）
+# 旧環境と同時に schedule:run が動くと、バッチや通知が二重に実行されるため、
+# 旧環境のタイマー / cron を止めてから、最後に表示するコマンドで手で有効にする
 echo
 echo "===== timer ====="
 $SUDO systemd-analyze verify "$SERVICE_FILE" "$TIMER_FILE" 2>/dev/null
 $SUDO $SYSTEMCTL daemon-reload
-$SUDO $SYSTEMCTL enable "$UNIT.timer"
-$SUDO $SYSTEMCTL restart "$UNIT.timer"
-$SYSTEMCTL list-timers "$UNIT.timer" --no-pager
+echo "$UNIT.timer は有効にしていません（$($SYSTEMCTL is-enabled "$UNIT.timer" 2>/dev/null)）"
 
 # 5. 念のため最新にして、パーミッションを設定し直す
 for stage in live test; do
@@ -265,8 +266,8 @@ echo "  $DIR/fish (test → test-$DOMAIN)"
 echo "  $VHOST_LIVE"
 echo "  $VHOST_TEST"
 echo "  $SUPERVISOR_CONF"
-echo "  $SERVICE_FILE（有効にしました）"
-echo "  $TIMER_FILE（有効にしました）"
+echo "  $SERVICE_FILE"
+echo "  $TIMER_FILE（まだ有効にしていません）"
 
 # 6. 残りの作業（コマンドの表示だけで、実行はしない）
 cat <<EOF
@@ -307,10 +308,15 @@ sudo vi $SUPERVISOR_CONF
 sudo /usr/local/bin/supervisorctl update
 sudo /usr/local/bin/supervisorctl status
 
-[7. timer の確認（有効化は済み）]
-systemctl list-timers $UNIT.timer
-sudo systemctl start $UNIT.service
+[7. timer を有効にする（schedule:run を毎分実行）]
+# 旧環境と二重実行にならないよう、先に旧環境のタイマー / cron を止めておく
+#   旧環境で: sudo systemctl disable --now $UNIT.timer  または  sudo crontab -u apache -e でコメントアウト
+cat $SERVICE_FILE
+cat $TIMER_FILE
+sudo systemctl start $UNIT.service        # 1回だけ手で実行して、エラーにならないか確認
 journalctl -n 50 -u $UNIT.service
+sudo systemctl enable --now $UNIT.timer
+systemctl list-timers $UNIT.timer
 
 [Web]
 https://$DOMAIN/
