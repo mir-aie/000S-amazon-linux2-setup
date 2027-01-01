@@ -1,7 +1,8 @@
 #[program:BASENAME-queue]
 #process_name=%(program_name)s_%(process_num)02d
 #directory=/var/www/production/BASENAME/live/
-#command=/usr/bin/php artisan queue:work --queue=cbs,critical,high,medium,default,low --max-jobs=1000 --max-time=3600 --memory=256
+## TODO: CBSが利用可能なアベイラビリティゾーンの場合は --queue=cbs も追加
+#command=/usr/bin/php artisan queue:work --queue=critical,high,medium,default,low --max-jobs=1000 --max-time=3600 --memory=256
 #autostart=true
 #autorestart=true
 #user=apache
