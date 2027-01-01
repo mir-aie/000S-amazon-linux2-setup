@@ -445,7 +445,16 @@ if command -v google-chrome-stable >/dev/null 2>&1; then
       info "/usr/local/bin/$n → google-chrome-stable"
     fi
   done
-  # apache のホーム (/usr/share/httpd) は書けないので、プロファイルは一時ディレクトリに作る
+  # apache のホーム (/usr/share/httpd) は root 所有で、apache からは書けない。
+  # Chrome は --user-data-dir を指定しても ~/.local 等に書こうとし、書けないと crashpad が落ちて起動しない
+  # （chrome_crashpad_handler: --database is required）。
+  # アプリ (php-fpm = apache) から Chrome を使えるように、Chrome が使うディレクトリだけ apache 所有で作る。
+  APACHE_HOME=$(getent passwd apache | cut -d: -f6)
+  for d in .local .config .cache .pki; do
+    sudo install -d -o apache -g apache -m 0700 "$APACHE_HOME/$d"
+  done
+  info "$APACHE_HOME/{.local,.config,.cache,.pki} を apache 所有で作成"
+  # プロファイルは一時ディレクトリに作る（テスト用）
   CHROME_TMP=$(sudo -u apache mktemp -d)
   if sudo -u apache timeout 60 google-chrome-stable --headless=new --no-sandbox --disable-gpu \
        --user-data-dir="$CHROME_TMP" --dump-dom 'data:text/html,<p>ok</p>' 2>/dev/null | grep -q '<p>ok</p>'; then

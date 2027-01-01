@@ -182,6 +182,11 @@ sec Chrome（PDF 生成・スクリーンショット用）
 if [ "$(uname -m)" = x86_64 ]; then
   out=$(google-chrome-stable --version 2>/dev/null); [ -n "$out" ] && ok "$out" || ng "google-chrome-stable がありません"
   chk "chromium-browser でも呼べる" "command -v chromium-browser"
+  # apache のホームは書けないので、Chrome が使うディレクトリを apache 所有で作ってあるか
+  ah=$(getent passwd apache | cut -d: -f6)
+  for d in .local .config .cache .pki; do
+    chk "$ah/$d が apache 所有" "[ \"\$(sudo stat -c %U $ah/$d)\" = apache ]"
+  done
   t=$(sudo -u apache mktemp -d)
   chk "ヘッドレス起動 (apache)" "sudo -u apache timeout 60 google-chrome-stable --headless=new --no-sandbox --disable-gpu --user-data-dir=$t --dump-dom 'data:text/html,<p>ok</p>' 2>/dev/null | grep -q '<p>ok</p>'"
   sudo rm -rf $t
