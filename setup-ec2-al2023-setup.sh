@@ -367,6 +367,96 @@ fi
 sudo -u apache /usr/local/bin/ffmpeg -version | head -1
 
 # =============================================================================
+step "Ghostscript"
+sudo dnf install -y ghostscript || warn "ghostscript をインストールできません"
+command -v gs >/dev/null 2>&1 && info "gs $(gs --version)"
+
+# =============================================================================
+step "多言語フォント"
+# AL2023 はパッケージ名が AL2 と違うものがある（CJK は言語別ではなく google-noto-sans-cjk-* にまとまっている等）。
+# 言語ごとに候補を順に調べ、dnf にある最初のものを入れる。どれも無ければ WARN にする。
+FONT_PKGS=()
+add_font() {   # add_font <ラベル> <候補1> [候補2 ...]
+  local label=$1; shift
+  local p
+  for p in "$@"; do
+    if dnf list -q "$p" >/dev/null 2>&1; then
+      info "$label: $p"
+      FONT_PKGS+=("$p")
+      return
+    fi
+  done
+  warn "フォント ($label) のパッケージが dnf にありません: $*"
+}
+add_font "IPA ゴシック"    ipa-gothic-fonts
+add_font "IPA 明朝"        ipa-mincho-fonts
+add_font "IPA Pゴシック"   ipa-pgothic-fonts
+add_font "IPA P明朝"       ipa-pmincho-fonts
+add_font "汎用・id・vi"    google-noto-sans-fonts
+add_font "ja 日本語"       google-noto-sans-japanese-fonts            google-noto-sans-cjk-ttc-fonts google-noto-sans-cjk-fonts
+add_font "zh 簡体字"       google-noto-sans-simplified-chinese-fonts  google-noto-sans-cjk-ttc-fonts google-noto-sans-cjk-fonts
+add_font "tw 繁体字"       google-noto-sans-traditional-chinese-fonts google-noto-sans-cjk-ttc-fonts google-noto-sans-cjk-fonts
+add_font "ko 韓国語"       google-noto-sans-korean-fonts              google-noto-sans-cjk-ttc-fonts google-noto-sans-cjk-fonts
+add_font "th タイ"         google-noto-sans-thai-fonts
+add_font "ph タガログ"     google-noto-sans-tagalog-fonts
+add_font "ne/hi デーヴァナーガリー" google-noto-sans-devanagari-fonts
+add_font "タイ・ヴィエト"  google-noto-sans-tai-viet-fonts
+add_font "si シンハラ"     google-noto-sans-sinhala-fonts
+add_font "ta タミル"       google-noto-sans-tamil-fonts
+add_font "km クメール"     google-noto-sans-khmer-fonts
+add_font "my ミャンマー"   google-noto-sans-myanmar-fonts
+add_font "mn モンゴル"     google-noto-sans-mongolian-fonts
+if [ ${#FONT_PKGS[@]} -gt 0 ]; then
+  # CJK の候補が重複するので、同じパッケージは1回だけ渡す
+  mapfile -t FONT_PKGS < <(printf '%s\n' "${FONT_PKGS[@]}" | sort -u)
+  sudo dnf install -y fontconfig "${FONT_PKGS[@]}"
+  sudo fc-cache -f
+  info "日本語フォント: $(fc-list :lang=ja family | head -3 | tr '\n' ' ')"
+fi
+
+# =============================================================================
+step "Chrome（PDF 生成・スクリーンショット用）"
+# AL2 では EPEL の chromium を入れていたが、AL2023 は EPEL が使えず chromium のパッケージも無い。
+# 代わりに Google 公式の google-chrome-stable を入れる（Google が配布しているのは x86_64 版のみ）。
+if command -v google-chrome-stable >/dev/null 2>&1; then
+  info "Chrome はインストール済み: $(google-chrome-stable --version)"
+elif [ "$(uname -m)" = x86_64 ]; then
+  sudo tee /etc/yum.repos.d/google-chrome.repo >/dev/null <<'EOF'
+[google-chrome]
+name=google-chrome
+baseurl=https://dl.google.com/linux/chrome/rpm/stable/x86_64
+enabled=1
+gpgcheck=1
+gpgkey=https://dl.google.com/linux/linux_signing_key.pub
+EOF
+  if sudo dnf install -y google-chrome-stable; then
+    info "$(google-chrome-stable --version)"
+  else
+    warn "google-chrome-stable をインストールできません（dnf の依存関係エラーを確認してください）"
+  fi
+else
+  warn "Chrome: $(uname -m) 用の Google Chrome はありません（Graviton では puppeteer 同梱の Chrome 等を使う）"
+fi
+if command -v google-chrome-stable >/dev/null 2>&1; then
+  # AL2 の chromium と同じコマンド名でも呼べるようにする（アプリ側のパス指定を変えずに済むように）
+  for n in chromium chromium-browser; do
+    if ! command -v "$n" >/dev/null 2>&1; then
+      sudo ln -s "$(command -v google-chrome-stable)" "/usr/local/bin/$n"
+      info "/usr/local/bin/$n → google-chrome-stable"
+    fi
+  done
+  # apache のホーム (/usr/share/httpd) は書けないので、プロファイルは一時ディレクトリに作る
+  CHROME_TMP=$(sudo -u apache mktemp -d)
+  if sudo -u apache timeout 60 google-chrome-stable --headless=new --no-sandbox --disable-gpu \
+       --user-data-dir="$CHROME_TMP" --dump-dom 'data:text/html,<p>ok</p>' 2>/dev/null | grep -q '<p>ok</p>'; then
+    info "apache でヘッドレス起動 OK"
+  else
+    warn "apache で Chrome のヘッドレス起動に失敗しました"
+  fi
+  sudo rm -rf "$CHROME_TMP"
+fi
+
+# =============================================================================
 step "Laravel 用ディレクトリ・logrotate"
 # 誰でも書ける (a+w) にはせず、ec2-user と apache グループだけが書けるようにする
 # 2775 の 2 (setgid) で、配下に作ったディレクトリも apache グループを引き継ぐ

@@ -160,6 +160,35 @@ chk "sox で mp3 読み込み"       "sox $t/test.mp3 -n stat"
 chk "sox で mp3 → wav 変換 (apache)" "sudo -u apache sox $t/test.mp3 $t/test.wav && test -s $t/test.wav"
 sudo rm -rf $t
 
+sec Ghostscript
+out=$(gs --version 2>/dev/null); [ -n "$out" ] && ok "gs $out" || ng "gs がありません"
+t=$(mktemp -d); chmod 777 $t
+chk "gs で PNG 書き出し (apache)" "sudo -u apache gs -q -dSAFER -dNOPAUSE -dBATCH -sDEVICE=png16m -sOutputFile=$t/gs.png -c showpage && test -s $t/gs.png"
+sudo rm -rf $t
+
+sec 多言語フォント
+# 言語を表示できるフォントがあるか（fontconfig の言語コードで確認）
+for l in "ja 日本語" "zh-cn 簡体字" "zh-tw 繁体字" "ko 韓国語" "th タイ" "tl タガログ" "id インドネシア" \
+         "vi ベトナム" "ne ネパール" "hi ヒンディー" "si シンハラ" "ta タミル" "km クメール" "my ミャンマー"; do
+  set -- $l
+  chk "フォント $2 ($1)" "[ -n \"\$(fc-list :lang=$1 family)\" ]"
+done
+# 言語コードで確認できないものはフォント名で確認する
+for f in IPAGothic IPAMincho IPAPGothic IPAPMincho "Noto Sans Mongolian" "Noto Sans Tai Viet" "Noto Sans Tagalog"; do
+  chk "フォント $f" "fc-list : family | grep -q '$f'"
+done
+
+sec Chrome（PDF 生成・スクリーンショット用）
+if [ "$(uname -m)" = x86_64 ]; then
+  out=$(google-chrome-stable --version 2>/dev/null); [ -n "$out" ] && ok "$out" || ng "google-chrome-stable がありません"
+  chk "chromium-browser でも呼べる" "command -v chromium-browser"
+  t=$(sudo -u apache mktemp -d)
+  chk "ヘッドレス起動 (apache)" "sudo -u apache timeout 60 google-chrome-stable --headless=new --no-sandbox --disable-gpu --user-data-dir=$t --dump-dom 'data:text/html,<p>ok</p>' 2>/dev/null | grep -q '<p>ok</p>'"
+  sudo rm -rf $t
+else
+  echo "     $(uname -m) 用の Google Chrome は無いのでスキップ"
+fi
+
 sec ディレクトリ / logrotate
 chk "/var/www/dev ec2-user:apache 2775"  "[ \"\$(stat -c '%U:%G %a' /var/www/dev)\" = 'ec2-user:apache 2775' ]"
 for f in /etc/logrotate.d/laravel.conf /etc/logrotate.d/laravel_dev.conf; do
